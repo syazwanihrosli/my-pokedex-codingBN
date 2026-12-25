@@ -1,7 +1,7 @@
 export default function Footer() {
   return (
-    <footer className="px-6 md:px-10 py-6 mt-8 border-t border-slate-200 text-center text-sm text-slate-600">
-      Made by Syazwani • Trainer Team Planner (What am I even doing :D)
+    <footer className="mt-8 border-t border-[#f2c6d9] bg-[#fff6fa]/60 px-6 py-6 text-center text-sm text-[#7a5869] md:px-10">
+      Made by <span className="font-semibold text-[#4b2f3e]">Syazwani - CodingBN</span> • My Pokédex — Pokédex Field Guide
     </footer>
   );
 }
