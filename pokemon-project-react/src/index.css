@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+html { background: white; }
+/* Stopgap dark theme: inverts the light palette, then restores images */
+html.dark { filter: invert(0.92) hue-rotate(180deg); color-scheme: light; }
+html.dark img { filter: invert(1) hue-rotate(180deg); }

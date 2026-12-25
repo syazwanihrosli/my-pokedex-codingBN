@@ -1,4 +1,5 @@
-import { NavLink, useLocation, useNavigate } from "react-router";
+import { NavLink } from "react-router";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 const linkClass = ({ isActive }) =>
   `inline-flex items-center gap-1.5 rounded-full border-2 px-4 py-2 text-sm font-bold transition-all ${
@@ -11,12 +12,12 @@ export function PrimaryNav({ teamCount = 0 }) {
   return (
     <nav aria-label="Primary" className="flex flex-wrap items-center gap-2.5">
       <NavLink to="/" end className={linkClass}>
-        Roster
+        Field guide
       </NavLink>
       <NavLink to="/team" className={linkClass}>
         {({ isActive }) => (
           <>
-            <span>Team</span>
+            <span>Team builder</span>
             <span
               className={`rounded-full px-2 py-0.5 text-xs font-extrabold tabular-nums ${
                 isActive
@@ -35,24 +36,9 @@ export function PrimaryNav({ teamCount = 0 }) {
 
 // Scroll behavior for the page itself
 export default function Header({ teamCount = 0 }) {
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-
-  function handleBrowseClick() {
-    if (pathname === "/") {
-      document.getElementById("starter")?.scrollIntoView({ behavior: "smooth" });
-      return;
-    }
-
-    navigate("/");
-    window.requestAnimationFrame(() => {
-      document.getElementById("starter")?.scrollIntoView({ behavior: "smooth" });
-    });
-  }
-
   return (
-    <header>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4 md:px-10">
+    <header className="sticky top-0 z-40 w-full bg-[#f5e3e0]/95 backdrop-blur-sm">
+      <div className="flex w-full flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 md:px-10">
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
@@ -63,9 +49,9 @@ export default function Header({ teamCount = 0 }) {
           </span>
 
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-800 md:text-3xl">
+            <p className="text-2xl font-extrabold tracking-tight text-slate-800 md:text-3xl">
               My <span className="text-pink-500">Pokédex</span>
-            </h1>
+            </p>
             <p className="text-[11px] font-semibold tracking-widest text-slate-500 uppercase">
               Trainer Team Planner
             </p>
@@ -74,15 +60,10 @@ export default function Header({ teamCount = 0 }) {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <PrimaryNav teamCount={teamCount} />
-          <button
-            type="button"
-            onClick={handleBrowseClick}
-            className="cursor-pointer rounded-full border-2 border-amber-300 bg-amber-200 px-5 py-2 text-sm font-bold text-slate-800 shadow-[0_2px_0_#fcd34d] transition-all hover:translate-y-0.5 hover:bg-amber-300 hover:shadow-none"
-          >
-            Browse Pokémon
-          </button>
+          <ThemeToggle />
         </div>
       </div>
+      <hr className="border-0 border-t-2 border-[#f2c6d9]" />
     </header>
   );
 }

@@ -20,13 +20,13 @@ export default function TeamSummary({
           role="status"
           className="inline-flex items-center rounded-full border border-pink-200 bg-white/90 px-3 py-1 text-xs font-semibold text-pink-600 shadow-xs"
         >
-          Team count: {members.length} / 3
+          Team count: {members.length} / 6
         </span>
       </div>
 
       {members.length === 0 && (
         <p className="rounded-xl border border-dashed border-pink-200 bg-white/70 p-3 text-sm text-slate-500">
-          Your team is empty. Select up to 3 Pokémon to get started!
+          Your team is empty. Select up to 6 Pokémon to get started!
         </p>
       )}
 
@@ -97,7 +97,7 @@ export default function TeamSummary({
             <span className="text-pink-600">{pendingPokemon.name}</span> is waiting to join.
           </p>
           <p className="text-xs text-slate-600">
-            Your team is full (3/3). Choose which current member to replace:
+            Your team is full (6/6). Choose which current member to replace:
           </p>
 
           <div className="flex flex-wrap gap-2">

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
-const STORAGE_KEY = "pokedex_team_ids";
+const STORAGE_KEY = "pokedex.team.v1";
+const OLD_STORAGE_KEY = "pokedex_team_ids";
 const CAPTAIN_KEY = "pokedex_captain_id";
-const MAX_TEAM_SIZE = 3;
+export const MAX_TEAM_SIZE = 6;
 
 function normalizeTeamIds(ids) {
   if (!Array.isArray(ids)) return [];
@@ -20,7 +21,8 @@ function normalizeTeamIds(ids) {
 
 function readSavedTeam() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY) ??
+      window.localStorage.getItem(OLD_STORAGE_KEY);
     if (!raw) return [];
     return normalizeTeamIds(JSON.parse(raw));
   } catch {
@@ -133,6 +135,7 @@ export default function useTeam() {
 
   function clearTeam() {
     if (pendingId !== null) return;
+    if (!window.confirm("Clear your whole team?")) return;
     setTeamIds([]);
     setCaptainId(null);
   }
