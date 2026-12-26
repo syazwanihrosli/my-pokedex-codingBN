@@ -1,5 +1,15 @@
 export const MAX_NATIONAL_DEX_ID = 1025;
 export const DEFAULT_TIMEOUT_MS = 8000;
+const CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
+const LIST_CACHE_KEY = 'pokeapi-list-1025';
+const DETAIL_CACHE_PREFIX = 'pokeapi-detail:';
+
+const memoryCache = new Map();
+const inflightDetails = new Map();
+
+export function artworkUrl(id) {
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+}
 
 export const SAMPLE_POKEMON = [
   { id: 1, name: 'bulbasaur', types: ['grass', 'poison'], bst: 318 },
@@ -29,41 +39,54 @@ export const SAMPLE_POKEMON = [
   { id: 149, name: 'dragonite', types: ['dragon', 'flying'], bst: 600 },
 ].map((p) => ({
   ...p,
-  image: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${p.id}.png`,
+  image: artworkUrl(p.id),
   stats: null,
 }));
+
+function readStorageCache(key) {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorageCache(key, data) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ savedAt: Date.now(), data })
+    );
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
 
 function extractIdFromUrl(url) {
   const match = String(url).match(/\/pokemon\/(\d+)\/?$/);
   return match ? Number(match[1]) : null;
 }
 
-async function fetchWithTimeout(url, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function fetchWithTimeout(url, timeoutMs = DEFAULT_TIMEOUT_MS, signal) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
-}
-
-async function mapWithConcurrency(items, limit, worker) {
-  const results = new Array(items.length);
-  let nextIndex = 0;
-
-  async function runWorker() {
-    while (nextIndex < items.length) {
-      const current = nextIndex++;
-      results[current] = await worker(items[current], current);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, runWorker);
-  await Promise.all(workers);
-  return results;
 }
 
 export function normalizePokemonDetail(d) {
@@ -87,19 +110,57 @@ export function normalizePokemonDetail(d) {
     image:
       d.sprites?.other?.['official-artwork']?.front_default ||
       d.sprites?.front_default ||
-      `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${d.id}.png`,
+      artworkUrl(d.id),
   };
 }
 
 /**
- * Loads Pokémon data for `mode` ('live' | 'sample').
- * In 'live' mode, fetches National Dex 1..1025 (excluding alternate forms).
- * On timeout or error, automatically falls back to SAMPLE_POKEMON with a notice.
+ * Fetches full details for a single Pokémon with memory + localStorage caching
+ * and deduplication of in-flight requests.
+ */
+export async function fetchPokemonDetail(
+  id,
+  { timeoutMs = DEFAULT_TIMEOUT_MS, signal } = {}
+) {
+  const numId = Number(id);
+  if (memoryCache.has(numId)) return memoryCache.get(numId);
+
+  const cached = readStorageCache(`${DETAIL_CACHE_PREFIX}${numId}`);
+  if (cached) {
+    memoryCache.set(numId, cached);
+    return cached;
+  }
+
+  if (inflightDetails.has(numId)) return inflightDetails.get(numId);
+
+  const promise = fetchWithTimeout(
+    `https://pokeapi.co/api/v2/pokemon/${numId}`,
+    timeoutMs,
+    signal
+  )
+    .then((raw) => {
+      const normalized = normalizePokemonDetail(raw);
+      memoryCache.set(numId, normalized);
+      writeStorageCache(`${DETAIL_CACHE_PREFIX}${numId}`, normalized);
+      return normalized;
+    })
+    .finally(() => {
+      inflightDetails.delete(numId);
+    });
+
+  inflightDetails.set(numId, promise);
+  return promise;
+}
+
+/**
+ * Loads Pokémon roster for `mode` ('live' | 'sample').
+ * In 'live' mode, fetches the National Dex 1..1025 index once and caches it.
+ * Individual details (types, BST, stats) are fetched lazily via `fetchPokemonDetail`.
  */
 export async function loadPokemonRoster({
   mode = 'live',
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  onProgress,
+  signal,
 } = {}) {
   if (mode === 'sample') {
     return {
@@ -109,32 +170,48 @@ export async function loadPokemonRoster({
     };
   }
 
+  const cachedList = readStorageCache(LIST_CACHE_KEY);
+  if (cachedList?.length) {
+    return {
+      items: cachedList,
+      source: 'live',
+      notice: null,
+    };
+  }
+
   try {
     const listData = await fetchWithTimeout(
       `https://pokeapi.co/api/v2/pokemon?limit=${MAX_NATIONAL_DEX_ID}&offset=0`,
-      timeoutMs
+      timeoutMs,
+      signal
     );
 
-
-    const canonicalEntries = (listData.results ?? [])
-      .map((entry) => ({ ...entry, id: extractIdFromUrl(entry.url) }))
-      .filter((entry) => entry.id && entry.id >= 1 && entry.id <= MAX_NATIONAL_DEX_ID)
+    const items = (listData.results ?? [])
+      .map((entry) => {
+        const id = extractIdFromUrl(entry.url);
+        return id && id >= 1 && id <= MAX_NATIONAL_DEX_ID
+          ? {
+              id,
+              name: entry.name,
+              types: [],
+              bst: null,
+              stats: null,
+              image: artworkUrl(id),
+            }
+          : null;
+      })
+      .filter(Boolean)
       .sort((a, b) => a.id - b.id);
 
-    let completed = 0;
-    const detailed = await mapWithConcurrency(canonicalEntries, 20, async (entry) => {
-      const d = await fetchWithTimeout(entry.url, timeoutMs);
-      completed += 1;
-      onProgress?.({ completed, total: canonicalEntries.length });
-      return normalizePokemonDetail(d);
-    });
+    writeStorageCache(LIST_CACHE_KEY, items);
 
     return {
-      items: detailed,
+      items,
       source: 'live',
       notice: null,
     };
   } catch (err) {
+    if (signal?.aborted) throw err;
     const isTimeout = err?.name === 'AbortError';
     return {
       items: SAMPLE_POKEMON,
@@ -146,28 +223,4 @@ export async function loadPokemonRoster({
   }
 }
 
-
-
-
-
-// export const roster = [
-//   { id: 1, name: "Bulbasaur", type: "Grass", description: "A Grass-type starter Pokémon, evolve into Ivysaur.", },
-//   { id: 2, name: "Ivysaur", type: "Grass", description: "A Grass-type evolve into Venausaur.", },
-//   { id: 3, name: "Venusaur", type: "Grass", description: "A Grass-type final evolution of Bulbasaur.", },
-//   { id: 4, name: "Charmander", type: "Fire", description: "A Fire-type starter Pokémon.", },
-//   { id: 5, name: "Charmeleon", type: "Fire", description: "A Fire-type evolve into Charizard.", },
-//   { id: 6, name: "Charizard", type: "Fire", description: "A Fire-type final evolution of Charmander.", },  
-//   { id: 7, name: "Squirtle", type: "Water", description: "A Water-type starter Pokémon.", },
-//   { id: 8, name: "Wartortle", type: "Water", description: "A Water-type evolve into Blastoise.", },
-//   { id: 9, name: "Blastoise", type: "Water", description: "A Water-type final evolution of Squirtle.", },  
-//   { id: 25, name: "Pikachu", type: "Electric", description: "An Electric-type Pokémon that stores electricity in its cheeks.", },
-//   { id: 16, name: "Pidgey", type: "Normal / Flying", description: "A small bird Pokémon that kicks up sand with its wings.", },
-//   { id: 10, name: "Caterpie", type: "Bug", description: "A Bug-type Pokémon that feeds on leaves.", },
-//   { id: 133, name: "Eevee", type: "Normal", description: "A Normal-type Pokémon that can evolve into several different forms.", },
-// ];
-
-// export function artworkUrl(id) {
-//   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
-// }
-
-// export default roster;
+export default SAMPLE_POKEMON;
